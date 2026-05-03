@@ -13,7 +13,6 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -29,9 +28,17 @@ import org.example.carvanta.model.Car;
 import org.example.carvanta.model.CredentialStore;
 import org.example.carvanta.model.FleetSortOption;
 
+import java.util.function.Function;
+
 public final class DashboardBuilder {
 
     private DashboardBuilder() {}
+
+    private static <T> TableColumn<Car, T> carColumn(String title, Function<Car, T> value) {
+        TableColumn<Car, T> col = new TableColumn<>(title);
+        col.setCellValueFactory(cd -> new ReadOnlyObjectWrapper<>(value.apply(cd.getValue())));
+        return col;
+    }
 
     public static DashboardUi build(
             CredentialStore.LoginSession session,
@@ -88,38 +95,22 @@ public final class DashboardBuilder {
         fleetTable.setMinHeight(180);
         fleetTable.setPrefHeight(220);
 
-        TableColumn<Car, Integer> idCol = new TableColumn<>("ID");
-        idCol.setCellValueFactory(cd -> new ReadOnlyObjectWrapper<>(cd.getValue().getCarId()));
-        TableColumn<Car, String> brandCol = new TableColumn<>("Brand");
-        brandCol.setCellValueFactory(cd -> new ReadOnlyObjectWrapper<>(cd.getValue().getBrand()));
-        TableColumn<Car, String> modelCol = new TableColumn<>("Model");
-        modelCol.setCellValueFactory(cd -> new ReadOnlyObjectWrapper<>(cd.getValue().getModel()));
-        TableColumn<Car, String> catCol = new TableColumn<>("Category");
-        catCol.setCellValueFactory(cd -> new ReadOnlyObjectWrapper<>(cd.getValue().getCategory()));
-        TableColumn<Car, Boolean> availCol = new TableColumn<>("Available");
-        availCol.setCellValueFactory(cd -> new ReadOnlyObjectWrapper<>(cd.getValue().isAvailable()));
-        fleetTable.getColumns().setAll(idCol, brandCol, modelCol, catCol, availCol);
-        for (TableColumn<Car, ?> col : fleetTable.getColumns()) {
-            col.setSortable(false);
-        }
+        fleetTable.getColumns().setAll(
+                carColumn("ID", Car::getCarId),
+                carColumn("Brand", Car::getBrand),
+                carColumn("Model", Car::getModel),
+                carColumn("Category", Car::getCategory),
+                carColumn("Available", Car::isAvailable));
+        fleetTable.getColumns().forEach(c -> c.setSortable(false));
 
         TextField addBrand = AppControls.formField("Brand");
         TextField addModel = AppControls.formField("Model");
         TextField addCategory = AppControls.formField("Category (e.g. SUV)");
 
-        GridPane addGrid = new GridPane();
-        addGrid.getStyleClass().add("form-grid");
-        addGrid.add(AppControls.fieldLabel("Brand"), 0, 0);
-        addGrid.add(addBrand, 1, 0);
-        addGrid.add(AppControls.fieldLabel("Model"), 0, 1);
-        addGrid.add(addModel, 1, 1);
-        addGrid.add(AppControls.fieldLabel("Category"), 0, 2);
-        addGrid.add(addCategory, 1, 2);
-        ColumnConstraints ag0 = new ColumnConstraints();
-        ColumnConstraints ag1 = new ColumnConstraints();
-        ag1.setHgrow(Priority.ALWAYS);
-        ag1.setMinWidth(120);
-        addGrid.getColumnConstraints().addAll(ag0, ag1);
+        GridPane addGrid = AppControls.formGrid(120);
+        AppControls.formRow(addGrid, 0, "Brand", addBrand);
+        AppControls.formRow(addGrid, 1, "Model", addModel);
+        AppControls.formRow(addGrid, 2, "Category", addCategory);
 
         Button btnAdd = AppControls.dashboardButton("Add");
         Button btnRemove = AppControls.dashboardButton("Remove");
@@ -129,11 +120,8 @@ public final class DashboardBuilder {
         sortCombo.getSelectionModel().select(FleetSortOption.BY_ID);
         Button btnSort = AppControls.dashboardButton("Sort");
 
-        FlowPane fleetActions = new FlowPane();
-        fleetActions.setHgap(10);
-        fleetActions.setVgap(10);
-        fleetActions.getChildren().addAll(btnAdd, btnRemove, searchField, btnSearch, sortCombo, btnSort);
-        fleetActions.getStyleClass().add("dashboard-actions");
+        var fleetActions =
+                AppControls.dashboardActions(btnAdd, btnRemove, searchField, btnSearch, sortCombo, btnSort);
 
         Label fleetMessageLabel = new Label(" ");
         fleetMessageLabel.setWrapText(true);
@@ -170,61 +158,27 @@ public final class DashboardBuilder {
         Button btnHistory = AppControls.dashboardButton("View activity log");
         Button btnExport = AppControls.dashboardButton("Export to CSV");
 
-        GridPane browseForm = new GridPane();
-        browseForm.getStyleClass().add("form-grid");
-        browseForm.add(AppControls.fieldLabel("Category filter"), 0, 0);
-        browseForm.add(categoryField, 1, 0);
-        ColumnConstraints b0 = new ColumnConstraints();
-        ColumnConstraints b1 = new ColumnConstraints();
-        b1.setHgrow(Priority.ALWAYS);
-        b1.setMinWidth(140);
-        browseForm.getColumnConstraints().addAll(b0, b1);
+        GridPane browseForm = AppControls.formGrid(140);
+        AppControls.formRow(browseForm, 0, "Category filter", categoryField);
 
-        FlowPane browseActions = new FlowPane();
-        browseActions.setHgap(10);
-        browseActions.setVgap(10);
-        browseActions.getChildren().addAll(btnCategories, btnCarsByCategory);
-        browseActions.getStyleClass().add("dashboard-actions");
+        var browseActions = AppControls.dashboardActions(btnCategories, btnCarsByCategory);
 
         VBox cardBrowse =
                 AppControls.dashboardCard("Inventory", "Structured roster and category drill-down.", browseForm, browseActions);
 
-        GridPane rentalForm = new GridPane();
-        rentalForm.getStyleClass().add("form-grid");
-        rentalForm.add(AppControls.fieldLabel("Car ID"), 0, 0);
-        rentalForm.add(carIdField, 1, 0);
-        rentalForm.add(AppControls.fieldLabel("Days"), 0, 1);
-        rentalForm.add(daysField, 1, 1);
-        ColumnConstraints r0 = new ColumnConstraints();
-        ColumnConstraints r1 = new ColumnConstraints();
-        r1.setHgrow(Priority.ALWAYS);
-        r1.setMinWidth(140);
-        rentalForm.getColumnConstraints().addAll(r0, r1);
+        GridPane rentalForm = AppControls.formGrid(140);
+        AppControls.formRow(rentalForm, 0, "Car ID", carIdField);
+        AppControls.formRow(rentalForm, 1, "Days", daysField);
 
-        FlowPane rentalActions = new FlowPane();
-        rentalActions.setHgap(10);
-        rentalActions.setVgap(10);
-        rentalActions.getChildren().addAll(btnRent, btnReturn);
-        rentalActions.getStyleClass().add("dashboard-actions");
+        var rentalActions = AppControls.dashboardActions(btnRent, btnReturn);
 
         VBox cardRental =
                 AppControls.dashboardCard("Rentals", "Booking confirmation and checkout handling.", rentalForm, rentalActions);
 
-        GridPane reportForm = new GridPane();
-        reportForm.getStyleClass().add("form-grid");
-        reportForm.add(AppControls.fieldLabel("Export target"), 0, 0);
-        reportForm.add(csvField, 1, 0);
-        ColumnConstraints rf0 = new ColumnConstraints();
-        ColumnConstraints rf1 = new ColumnConstraints();
-        rf1.setHgrow(Priority.ALWAYS);
-        rf1.setMinWidth(140);
-        reportForm.getColumnConstraints().addAll(rf0, rf1);
+        GridPane reportForm = AppControls.formGrid(140);
+        AppControls.formRow(reportForm, 0, "Export target", csvField);
 
-        FlowPane reportActions = new FlowPane();
-        reportActions.setHgap(10);
-        reportActions.setVgap(10);
-        reportActions.getChildren().addAll(btnHistory, btnExport);
-        reportActions.getStyleClass().add("dashboard-actions");
+        var reportActions = AppControls.dashboardActions(btnHistory, btnExport);
 
         VBox cardReports =
                 AppControls.dashboardCard("Insights", "Read-only ledger and downloadable exports.", reportForm, reportActions);

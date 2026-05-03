@@ -6,9 +6,12 @@ import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.collections.transformation.SortedList;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 import org.example.carvanta.exceptions.CarNotAvailableException;
@@ -25,6 +28,7 @@ import org.example.carvanta.ui.OperationalOutputPane;
 import org.example.carvanta.view.Theme;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
 public final class RentalAppController {
@@ -43,9 +47,7 @@ public final class RentalAppController {
 
         Label loading = new Label("Preparing fleet data…");
         loading.getStyleClass().add("auth-intro");
-        StackPane loadingWrap = new StackPane(loading);
-        viewport.getChildren().addAll(AppBackdrop.rentalBackdropLayer(viewport), loadingWrap);
-        StackPane.setAlignment(loadingWrap, Pos.CENTER);
+        layerFront(new StackPane(loading), Pos.CENTER);
 
         Scene scene = themedScene(viewport);
         primaryStage.setTitle("Carvanta — Car rental");
@@ -66,22 +68,15 @@ public final class RentalAppController {
                                 Platform.runLater(
                                         () -> {
                                             if (err != null) {
-                                                viewport.getChildren().clear();
-                                                Throwable cause =
-                                                        err instanceof java.util.concurrent.CompletionException ce
-                                                                ? ce.getCause()
-                                                                : err;
+                                                Throwable cause = unwrapCause(err);
                                                 Label fail =
                                                         new Label(
                                                                 "Fleet bootstrap failed: "
                                                                         + (cause != null
-                                                                        ? cause.getMessage()
-                                                                        : err.getMessage()));
+                                                                                ? cause.getMessage()
+                                                                                : err.getMessage()));
                                                 fail.setWrapText(true);
-                                                viewport.getChildren()
-                                                        .addAll(
-                                                                AppBackdrop.rentalBackdropLayer(viewport),
-                                                                new StackPane(fail));
+                                                layerFront(new StackPane(fail), Pos.CENTER);
                                                 return;
                                             }
                                             manager = mgr;
@@ -90,7 +85,6 @@ public final class RentalAppController {
     }
 
     private void showAuthPortal() {
-        viewport.getChildren().clear();
         AuthPortalBuilder.AuthPortalBundle auth = AuthPortalBuilder.build();
 
         auth.doLogin()
@@ -135,8 +129,7 @@ public final class RentalAppController {
                             }
                         });
 
-        viewport.getChildren().addAll(AppBackdrop.rentalBackdropLayer(viewport), auth.root());
-        StackPane.setAlignment(auth.root(), Pos.CENTER);
+        layerFront(auth.root(), Pos.CENTER);
     }
 
     private void enterPortal(CredentialStore.LoginSession session) {
@@ -171,13 +164,7 @@ public final class RentalAppController {
                                     dash.fleetSortCombo().getSelectionModel().getSelectedItem();
                             if (opt != null) {
                                 dash.fleetSorted().setComparator(opt.comparator());
-                                dash.fleetMessageLabel()
-                                        .setText(
-                                                "Sorted: "
-                                                        + opt.name()
-                                                                .replace('_', ' ')
-                                                                .toLowerCase()
-                                                        + ".");
+                                dash.fleetMessageLabel().setText(sortLabel(opt));
                             }
                         });
 
@@ -212,53 +199,32 @@ public final class RentalAppController {
                             refreshFleetMaster();
                         });
 
-        dash.fullInventoryButton()
-                .setOnAction(
-                        e ->
-                                runReportAsync(
-                                        () -> manager.getSystem().buildInventoryOverviewReport(),
-                                        dash.resultsBody(),
-                                        dash.fullInventoryButton()));
-
-        dash.categoryLookupButton()
-                .setOnAction(
-                        e ->
-                                runReportAsync(
-                                        () ->
-                                                manager.getSystem()
-                                                        .buildCategoryFleetReport(
-                                                                dash.categoryLookupField().getText()),
-                                        dash.resultsBody(),
-                                        dash.categoryLookupButton()));
+        CarRentalSystem sys = manager.getSystem();
+        wireReport(dash.fullInventoryButton(), dash.resultsBody(), sys::buildInventoryOverviewReport);
+        wireReport(
+                dash.categoryLookupButton(),
+                dash.resultsBody(),
+                () -> sys.buildCategoryFleetReport(dash.categoryLookupField().getText()));
+        wireReport(dash.activityLogButton(), dash.resultsBody(), sys::buildActivityLogDisplay);
 
         dash.confirmRentalButton().setOnAction(e -> handleRent(dash));
         dash.processReturnButton().setOnAction(e -> handleReturn(dash));
 
-        dash.activityLogButton()
-                .setOnAction(
-                        e ->
-                                runReportAsync(
-                                        () -> manager.getSystem().buildActivityLogDisplay(),
-                                        dash.resultsBody(),
-                                        dash.activityLogButton()));
-
         dash.exportCsvButton()
                 .setOnAction(
                         e -> {
-                            String csvFileName = dash.csvFileField().getText().trim();
-                            if (csvFileName.isEmpty()) {
-                                OperationalOutputPane.render(
-                                        dash.resultsBody(), "Enter a file name before exporting.");
+                            String name = dash.csvFileField().getText().trim();
+                            if (name.isEmpty()) {
+                                showOutput(dash, "Enter a file name before exporting.");
                                 return;
                             }
                             runReportAsync(
-                                    () -> manager.getSystem().exportRentalHistoryCsvResult(csvFileName),
+                                    () -> sys.exportRentalHistoryCsvResult(name),
                                     dash.resultsBody(),
                                     dash.exportCsvButton());
                         });
 
-        viewport.getChildren().clear();
-        viewport.getChildren().addAll(AppBackdrop.rentalBackdropLayer(viewport), dash.root());
+        layerFront(dash.root(), null);
         stage.setTitle("Carvanta · Hello, " + session.displayName());
     }
 
@@ -266,33 +232,54 @@ public final class RentalAppController {
         try {
             int id = Integer.parseInt(dash.rentalCarIdField().getText().trim());
             int days = Integer.parseInt(dash.rentalDaysField().getText().trim());
-            String msg = manager.rent(customer, id, days);
-            OperationalOutputPane.render(dash.resultsBody(), msg);
+            showOutput(dash, manager.rent(customer, id, days));
             refreshFleetMaster();
         } catch (CarNotAvailableException ex) {
-            OperationalOutputPane.render(dash.resultsBody(), "Error: " + ex.getMessage());
+            showOutput(dash, "Error: " + ex.getMessage());
         } catch (NumberFormatException ex) {
-            OperationalOutputPane.render(
-                    dash.resultsBody(), "Input Error: enter valid numbers for Car ID and Days.");
+            showOutput(dash, "Input Error: enter valid numbers for Car ID and Days.");
         } catch (IllegalArgumentException ex) {
-            OperationalOutputPane.render(dash.resultsBody(), "Input Error: " + ex.getMessage());
+            showOutput(dash, "Input Error: " + ex.getMessage());
         }
     }
 
     private void handleReturn(DashboardBuilder.DashboardUi dash) {
         try {
             int rid = Integer.parseInt(dash.rentalCarIdField().getText().trim());
-            String msg = manager.returnVehicle(rid);
-            OperationalOutputPane.render(dash.resultsBody(), msg);
+            showOutput(dash, manager.returnVehicle(rid));
             refreshFleetMaster();
         } catch (NumberFormatException ex) {
-            OperationalOutputPane.render(dash.resultsBody(), "Input Error: enter a valid Car ID.");
+            showOutput(dash, "Input Error: enter a valid Car ID.");
         } catch (IllegalArgumentException ex) {
-            OperationalOutputPane.render(dash.resultsBody(), "Input Error: " + ex.getMessage());
+            showOutput(dash, "Input Error: " + ex.getMessage());
         }
     }
 
-    private void runReportAsync(Supplier<String> supplier, javafx.scene.layout.VBox resultsBody, javafx.scene.control.Button busyButton) {
+    private void layerFront(Node front, Pos alignment) {
+        viewport.getChildren().clear();
+        viewport.getChildren().addAll(AppBackdrop.rentalBackdropLayer(viewport), front);
+        if (alignment != null) {
+            StackPane.setAlignment(front, alignment);
+        }
+    }
+
+    private static Throwable unwrapCause(Throwable err) {
+        return err instanceof CompletionException ce && ce.getCause() != null ? ce.getCause() : err;
+    }
+
+    private static String sortLabel(FleetSortOption opt) {
+        return "Sorted: " + opt.name().replace('_', ' ').toLowerCase() + ".";
+    }
+
+    private static void showOutput(DashboardBuilder.DashboardUi dash, String text) {
+        OperationalOutputPane.render(dash.resultsBody(), text);
+    }
+
+    private void wireReport(Button button, VBox resultsBody, Supplier<String> supplier) {
+        button.setOnAction(e -> runReportAsync(supplier, resultsBody, button));
+    }
+
+    private void runReportAsync(Supplier<String> supplier, VBox resultsBody, Button busyButton) {
         busyButton.setDisable(true);
         CompletableFuture.supplyAsync(supplier::get)
                 .whenComplete(
@@ -320,7 +307,6 @@ public final class RentalAppController {
         customer = null;
         fleetMaster = null;
         credentialStore.reload();
-        viewport.getChildren().clear();
         showAuthPortal();
         stageRef.setTitle("Carvanta — Car rental");
     }

@@ -7,6 +7,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -89,5 +90,27 @@ public final class AppControls {
         HBox row = new HBox(12, dot, body);
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
+    }
+
+    public static GridPane formGrid(int growColumnMinWidth) {
+        GridPane g = new GridPane();
+        g.getStyleClass().add("form-grid");
+        ColumnConstraints left = new ColumnConstraints();
+        ColumnConstraints right = new ColumnConstraints();
+        right.setHgrow(Priority.ALWAYS);
+        right.setMinWidth(growColumnMinWidth);
+        g.getColumnConstraints().addAll(left, right);
+        return g;
+    }
+
+    public static void formRow(GridPane grid, int row, String label, Node field) {
+        grid.add(fieldLabel(label), 0, row);
+        grid.add(field, 1, row);
+    }
+
+    public static FlowPane dashboardActions(Node... children) {
+        FlowPane pane = new FlowPane(10, 10, children);
+        pane.getStyleClass().add("dashboard-actions");
+        return pane;
     }
 }
